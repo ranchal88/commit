@@ -1,5 +1,4 @@
-import TestVideo from './src/screens/TestVideo';
-export default function App() {
-  return <TestVideo />;
-}
+// Importar el App principal desde la carpeta src
+import App from './src/App';
 
+export default App;
