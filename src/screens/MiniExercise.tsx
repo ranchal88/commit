@@ -175,14 +175,32 @@ export default function MiniExercise() {
 
     // Estados del reproductor de música
     const soundRef = useRef<Audio.Sound | null>(null);
-    const [currentSongIndex, setCurrentSongIndex] = useState(-1);
+    const [currentSongIndex, setCurrentSongIndex] = useState(0);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [isManualOperation, setIsManualOperation] = useState(false);
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const scaleAnim = useRef(new Animated.Value(0)).current;
     const confettiAnims = useRef(Array.from({ length: 20 }, () => new Animated.Value(0))).current;
+    const isLoadingRef = useRef(false); // para evitar overlaps de carga
+    // 1️⃣ Función para barajar canciones
+    const shuffleSongs = (array: typeof SONGS) => {
+        return [...array].sort(() => Math.random() - 0.5);
+    };
+    const [shuffledSongs, setShuffledSongs] = useState<typeof SONGS>([]);
 
-    // Seleccionar ejercicio aleatorio al montar
+
+
+    useEffect(() => {
+        (async () => {
+            await Audio.setAudioModeAsync({
+                playsInSilentModeIOS: true,
+                staysActiveInBackground: false,
+                shouldDuckAndroid: true,
+            });
+        })();
+    }, []);
+
     // Seleccionar ejercicio aleatorio al montar
     useEffect(() => {
         const randomExercise = EXERCISES[Math.floor(Math.random() * EXERCISES.length)];
@@ -205,74 +223,77 @@ export default function MiniExercise() {
             })
         ]).start();
 
-        // ❌ elimina: loadAndPlayMusic();
 
-        // cleanup de música ya lo tienes en el otro useEffect
     }, []);
 
 
 
 
-    // Montaje → iniciar con una canción aleatoria
-    useEffect(() => {
-        const randomSongIndex = Math.floor(Math.random() * SONGS.length);
-        console.log('🎲 Canción aleatoria seleccionada:', SONGS[randomSongIndex].name);
-        setCurrentSongIndex(randomSongIndex);
 
+
+    // Limpieza adicional al desmontar
+    useEffect(() => {
         return () => {
-            if (soundRef.current) {
-                console.log('🧹 Limpiando audio al desmontar...');
-                soundRef.current.stopAsync().catch(() => { });
-                soundRef.current.unloadAsync().catch(() => { });
-                soundRef.current = null;
-            }
+            cleanupAudio();
         };
     }, []);
 
-    // Cambiar canción cuando cambia el índice
-    useEffect(() => {
-        if (currentSongIndex < 0) return; // evitar primera render
-        loadAndPlayMusic(currentSongIndex);
-    }, [currentSongIndex]);
-
+    // 1️⃣ Barajar canciones al montar
+useEffect(() => {
+    const shuffled = shuffleSongs(SONGS);
+    setShuffledSongs(shuffled);
+  
+    // Escoge una canción inicial aleatoria
+    const randomIndex = Math.floor(Math.random() * shuffled.length);
+    setCurrentSongIndex(randomIndex);
+  }, []);
+  
+  // 2️⃣ Reproducir cada vez que cambia currentSongIndex
+  useEffect(() => {
+    let isCancelled = false;
+  
+    (async () => {
+      if (!shuffledSongs.length) return; // espera a tener canciones
+      if (isLoadingRef.current) return;
+      isLoadingRef.current = true;
+  
+      await cleanupAudio();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+  
+      if (!isCancelled) {
+        await loadAndPlayMusic(currentSongIndex);
+      }
+  
+      isLoadingRef.current = false;
+    })();
+  
+    return () => {
+      isCancelled = true;
+    };
+  }, [currentSongIndex, shuffledSongs]);
+  
     const loadAndPlayMusic = async (index: number) => {
         try {
-            console.log('🎵 Cargando canción:', SONGS[index].name);
+            console.log('🎵 Cargando canción:', shuffledSongs[index].name);
 
-            // Limpiar instancia previa
-            if (soundRef.current) {
-                await soundRef.current.stopAsync().catch(() => { });
-                await soundRef.current.unloadAsync().catch(() => { });
-                soundRef.current = null;
-            }
 
-            // Configuración de audio
-            await Audio.setAudioModeAsync({
-                playsInSilentModeIOS: true,
-                staysActiveInBackground: false,
-                shouldDuckAndroid: true,
-            });
 
-            // Crear y reproducir
             const { sound } = await Audio.Sound.createAsync(
-                SONGS[index].file,
-                { shouldPlay: true, isLooping: false },
+                shuffledSongs[index].file,
+                { shouldPlay: true },
                 onPlaybackStatusUpdate
             );
 
             soundRef.current = sound;
             setIsPlaying(true);
-            console.log('▶️ Reproduciendo:', SONGS[index].name);
         } catch (error) {
-            console.error('❌ Error cargando música:', error);
+            console.error('❌ Error al cargar canción:', error);
+            setIsPlaying(false);
         }
     };
 
     // Callback de estado
     const onPlaybackStatusUpdate = (status: any) => {
-        if (status.isLoaded) {
-            setIsPlaying(status.isPlaying);
-        }
         if (status.didJustFinish) {
             console.log('⏭️ Canción terminada, siguiente');
             nextSong();
@@ -281,30 +302,48 @@ export default function MiniExercise() {
 
     // Controles
     const playPause = async () => {
-        if (!soundRef.current) return;
+        const sound = soundRef.current;
+        if (!sound) return;
 
         try {
             if (isPlaying) {
-                await soundRef.current.pauseAsync();
+                console.log('⏸️ Pausando...');
+                await sound.pauseAsync();
                 setIsPlaying(false);
-                console.log('⏸️ Pausado');
             } else {
-                await soundRef.current.playAsync();
+                console.log('▶️ Reanudando...');
+                await sound.playAsync();
                 setIsPlaying(true);
-                console.log('▶️ Reproduciendo');
             }
         } catch (error) {
-            console.error('❌ Error en play/pause:', error);
+            console.error('❌ Error al alternar play/pause:', error);
         }
     };
 
     const nextSong = () => {
-        setCurrentSongIndex((prev) => (prev + 1) % SONGS.length);
+        setCurrentSongIndex((prev) => (prev + 1) % shuffledSongs.length);
     };
 
     const previousSong = () => {
-        setCurrentSongIndex((prev) => (prev - 1 + SONGS.length) % SONGS.length);
+        setCurrentSongIndex((prev) => (prev - 1 + shuffledSongs.length) % shuffledSongs.length);
     };
+
+    // Función para limpiar audio
+
+    const cleanupAudio = async () => {
+        if (soundRef.current) {
+            try {
+                console.log('🧹 Parando y descargando audio...');
+                await soundRef.current.stopAsync();
+                await soundRef.current.unloadAsync();
+            } catch (error) {
+                console.log('⚠️ Error limpiando audio:', error);
+            }
+            soundRef.current = null;
+            setIsPlaying(false);
+        }
+    };
+
 
     // Cronómetro para ejercicios de aguante
     useEffect(() => {
@@ -323,8 +362,11 @@ export default function MiniExercise() {
         setHasStarted(true);
     };
 
-    const handleComplete = () => {
+    const handleComplete = async () => {
         setShowCelebration(true);
+
+        // Limpiar audio al completar
+        await cleanupAudio();
 
         // Animación de confeti
         confettiAnims.forEach((anim, index) => {
@@ -414,7 +456,10 @@ export default function MiniExercise() {
             <StatusBar barStyle="light-content" backgroundColor="#000" />
 
             {/* Botón de cerrar */}
-            <TouchableOpacity style={styles.closeButton} onPress={() => navigation.goBack()}>
+            <TouchableOpacity style={styles.closeButton} onPress={async () => {
+                await cleanupAudio();
+                navigation.goBack();
+            }}>
                 <MaterialCommunityIcons name="close" size={28} color="#fff" />
             </TouchableOpacity>
 
@@ -435,7 +480,7 @@ export default function MiniExercise() {
                 <View style={styles.songInfo}>
                     <MaterialCommunityIcons name="music-note" size={16} color="#6C63FF" />
                     <Text style={styles.songName} numberOfLines={1}>
-                        {SONGS[currentSongIndex].name}
+                        {shuffledSongs[currentSongIndex].name}
                     </Text>
                 </View>
 
@@ -444,7 +489,7 @@ export default function MiniExercise() {
                 </TouchableOpacity>
             </View>
 
-            <ScrollView 
+            <ScrollView
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
                 bounces={true}
@@ -458,74 +503,74 @@ export default function MiniExercise() {
                     {/* Nombre del ejercicio */}
                     <Text style={styles.exerciseName}>{exercise.name}</Text>
 
-                {/* Información del ejercicio */}
-                {exercise.type === 'aguante' ? (
-                    <View style={styles.infoContainer}>
-                        <MaterialCommunityIcons name="clock-outline" size={24} color="#fff" />
-                        <Text style={styles.infoText}>{exercise.duration} segundos</Text>
-                    </View>
-                ) : (
-                    <View style={styles.infoContainer}>
-                        <MaterialCommunityIcons name="counter" size={24} color="#fff" />
-                        <Text style={styles.infoText}>{exercise.reps} repeticiones</Text>
-                    </View>
-                )}
+                    {/* Información del ejercicio */}
+                    {exercise.type === 'aguante' ? (
+                        <View style={styles.infoContainer}>
+                            <MaterialCommunityIcons name="clock-outline" size={24} color="#fff" />
+                            <Text style={styles.infoText}>{exercise.duration} segundos</Text>
+                        </View>
+                    ) : (
+                        <View style={styles.infoContainer}>
+                            <MaterialCommunityIcons name="counter" size={24} color="#fff" />
+                            <Text style={styles.infoText}>{exercise.reps} repeticiones</Text>
+                        </View>
+                    )}
 
-                {/* Cronómetro o contador */}
-                {hasStarted && (
-                    <View style={styles.timerContainer}>
-                        {exercise.type === 'aguante' ? (
-                            <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+                    {/* Cronómetro o contador */}
+                    {hasStarted && (
+                        <View style={styles.timerContainer}>
+                            {exercise.type === 'aguante' ? (
+                                <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
+                            ) : (
+                                <Text style={styles.repsText}>x{exercise.reps}</Text>
+                            )}
+                        </View>
+                    )}
+
+                    {/* Instrucciones */}
+                    <View style={styles.instructionsContainer}>
+                        <Text style={styles.instructionsTitle}>Cómo hacerlo:</Text>
+                        {exercise.instructions.map((instruction, index) => (
+                            <View key={index} style={styles.instructionRow}>
+                                <View style={styles.bulletPoint} />
+                                <Text style={styles.instructionText}>{instruction}</Text>
+                            </View>
+                        ))}
+                    </View>
+
+                    {/* Botones */}
+                    <View style={styles.buttonsContainer}>
+                        {!hasStarted ? (
+                            <TouchableOpacity style={styles.startButton} onPress={handleStart}>
+                                <LinearGradient
+                                    colors={['#6C63FF', '#8B7FFF']}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 0 }}
+                                    style={styles.gradientButton}
+                                >
+                                    <MaterialCommunityIcons name="play" size={24} color="#fff" />
+                                    <Text style={styles.buttonText}>Comenzar ejercicio</Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
                         ) : (
-                            <Text style={styles.repsText}>x{exercise.reps}</Text>
+                            <>
+                                {exercise.type === 'repeticiones' && (
+                                    <TouchableOpacity style={styles.doneButton} onPress={handleComplete}>
+                                        <MaterialCommunityIcons name="check-circle" size={24} color="#000" />
+                                        <Text style={styles.doneButtonText}>Hecho</Text>
+                                    </TouchableOpacity>
+                                )}
+                                {exercise.type === 'aguante' && timeLeft === 0 && (
+                                    <TouchableOpacity style={styles.doneButton} onPress={handleComplete}>
+                                        <MaterialCommunityIcons name="check-circle" size={24} color="#000" />
+                                        <Text style={styles.doneButtonText}>Hecho</Text>
+                                    </TouchableOpacity>
+                                )}
+                            </>
                         )}
                     </View>
-                )}
-
-                {/* Instrucciones */}
-                <View style={styles.instructionsContainer}>
-                    <Text style={styles.instructionsTitle}>Cómo hacerlo:</Text>
-                    {exercise.instructions.map((instruction, index) => (
-                        <View key={index} style={styles.instructionRow}>
-                            <View style={styles.bulletPoint} />
-                            <Text style={styles.instructionText}>{instruction}</Text>
-                        </View>
-                    ))}
-                </View>
-
-                {/* Botones */}
-                <View style={styles.buttonsContainer}>
-                    {!hasStarted ? (
-                        <TouchableOpacity style={styles.startButton} onPress={handleStart}>
-                            <LinearGradient
-                                colors={['#6C63FF', '#8B7FFF']}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={styles.gradientButton}
-                            >
-                                <MaterialCommunityIcons name="play" size={24} color="#fff" />
-                                <Text style={styles.buttonText}>Comenzar ejercicio</Text>
-                            </LinearGradient>
-                        </TouchableOpacity>
-                    ) : (
-                        <>
-                            {exercise.type === 'repeticiones' && (
-                                <TouchableOpacity style={styles.doneButton} onPress={handleComplete}>
-                                    <MaterialCommunityIcons name="check-circle" size={24} color="#000" />
-                                    <Text style={styles.doneButtonText}>Hecho</Text>
-                                </TouchableOpacity>
-                            )}
-                            {exercise.type === 'aguante' && timeLeft === 0 && (
-                                <TouchableOpacity style={styles.doneButton} onPress={handleComplete}>
-                                    <MaterialCommunityIcons name="check-circle" size={24} color="#000" />
-                                    <Text style={styles.doneButtonText}>Hecho</Text>
-                                </TouchableOpacity>
-                            )}
-                        </>
-                    )}
-                </View>
-            </Animated.View>
-        </ScrollView>
+                </Animated.View>
+            </ScrollView>
         </View>
     );
 }
