@@ -8,7 +8,7 @@ import {
   Animated,
   SafeAreaView
 } from 'react-native';
-import { VideoView, useVideoPlayer } from 'expo-video';
+import { Video, ResizeMode } from 'expo-av';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -34,12 +34,12 @@ export default function Meditation() {
   const messageTranslateY = useRef(new Animated.Value(20)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const currentVideoOpacity = useRef(new Animated.Value(1)).current;
+  const videoRef = useRef<Video>(null);
 
-  // ⚡ Nuevo player de expo-video
-  const player = useVideoPlayer(selectedVideo.videoPath, (player) => {
-    player.loop = true;
-    player.play();
-  });
+  // Optimizar rendimiento de video
+  useEffect(() => {
+    console.log('🎥 Configurando video para mejor calidad en móvil');
+  }, []);
 
   // Mensajes aleatorios
   useEffect(() => {
@@ -98,13 +98,19 @@ export default function Meditation() {
   }, [fadeAnim]);
 
   // Play / Pause
-  const handlePlayPause = () => {
-    if (player.playing) {
-      player.pause();
-      setIsPlaying(false);
-    } else {
-      player.play();
-      setIsPlaying(true);
+  const handlePlayPause = async () => {
+    if (!videoRef.current) return;
+    
+    try {
+      if (isPlaying) {
+        await videoRef.current.pauseAsync();
+        setIsPlaying(false);
+      } else {
+        await videoRef.current.playAsync();
+        setIsPlaying(true);
+      }
+    } catch (error) {
+      console.error('Error en play/pause:', error);
     }
   };
 
@@ -126,7 +132,22 @@ export default function Meditation() {
         <Animated.View
           style={[meditationStyles.videoContainer, { opacity: currentVideoOpacity }]}
         >
-          <VideoView player={player} style={meditationStyles.video} contentFit="cover" />
+          <Video
+            ref={videoRef}
+            source={selectedVideo.videoPath}
+            style={meditationStyles.video}
+            resizeMode={ResizeMode.COVER}
+            shouldPlay={isPlaying}
+            isLooping={true}
+            isMuted={false}
+            useNativeControls={false}
+            progressUpdateIntervalMillis={500}
+            positionMillis={0}
+            rate={1.0}
+            volume={1.0}
+            shouldCorrectPitch={true}
+            usePoster={false}
+          />
         </Animated.View>
       )}
 

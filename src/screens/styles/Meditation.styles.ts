@@ -12,19 +12,13 @@ export const meditationStyles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    width: '100%',
-    height: '100%',
+    width: width,
+    height: height,
   },
-  
   video: {
-    width: '100%',
-    height: '100%',
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    backgroundColor: 'black'
-  }
-  ,
+    width: width,
+    height: height,
+  },
   overlay: {
     position: 'absolute',
     top: 0,
@@ -37,7 +31,7 @@ export const meditationStyles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
+    paddingTop: 50,
     zIndex: 10,
   },
   closeButton: {
